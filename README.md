@@ -2,7 +2,6 @@
 
 A self-hosted dashboard for monitoring Indonesian online auctions. Scrapes listings from multiple sites, displays them in a Steam-style dark UI, and sends push notifications when watchlist items appear.
 
-![screenshot](https://github.com/wisnuub/auction-watchlist/assets/screenshot.png)
 
 ## Supported Sites
 
