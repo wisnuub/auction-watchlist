@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auction Watchlist</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<!-- ── TOP BAR ──────────────────────────────────────────────────────────── -->
+<header class="topbar">
+  <div class="topbar-left">
+    <button id="btn-sidebar-toggle" class="sidebar-toggle-btn" title="Toggle sidebar">☰</button>
+    <span class="logo">🏷️</span>
+    <span class="logo-text">Auction Watchlist</span>
+  </div>
+  <div class="topbar-right">
+    <span id="status-badge" class="status-badge idle">● Idle</span>
+    <span id="last-updated" class="last-updated">—</span>
+    <button id="btn-notify" class="btn-notify" title="Enable push notifications">🔔</button>
+    <button id="btn-refresh" class="btn-refresh" title="Run a fresh scan now">⟳ Refresh</button>
+  </div>
+</header>
+
+<!-- ── NEW ITEMS TOAST ───────────────────────────────────────────────────── -->
+<div id="toast" class="toast hidden"></div>
+
+<!-- ── CONTROLS BAR ─────────────────────────────────────────────────────── -->
+<div class="controls-bar">
+  <!-- Search -->
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input id="search-input" class="search-input" type="text" placeholder="Search items…" />
+  </div>
+
+  <!-- Category chips -->
+  <div id="category-chips" class="chip-group">
+    <button class="chip active" data-cat="all">All</button>
+    <button class="chip chip-watchlist" data-cat="watchlist">★ Watchlist</button>
+  </div>
+
+  <!-- Site filter -->
+  <select id="site-select" class="ctrl-select">
+    <option value="all">All Sites</option>
+  </select>
+
+  <!-- Sort -->
+  <select id="sort-select" class="ctrl-select">
+    <option value="newest">Newest First</option>
+    <option value="oldest">Oldest First</option>
+    <option value="price_asc">Price ↑</option>
+    <option value="price_desc">Price ↓</option>
+  </select>
+
+  <!-- View toggle -->
+  <div class="view-toggle">
+    <button id="btn-view-grid"    class="view-btn" title="Grid view">⊞</button>
+    <button id="btn-view-list"    class="view-btn active" title="List view">▤</button>
+    <button id="btn-view-compact" class="view-btn" title="Compact view">☰</button>
+  </div>
+
+  <!-- Page size -->
+  <select id="pagesize-select" class="ctrl-select">
+    <option value="20">20 / page</option>
+    <option value="50" selected>50 / page</option>
+    <option value="100">100 / page</option>
+    <option value="200">200 / page</option>
+    <option value="500">500 / page</option>
+    <option value="0">All</option>
+  </select>
+
+  <!-- Auto-refresh -->
+  <div class="refresh-wrap">
+    <label class="ctrl-label">Auto</label>
+    <select id="autorefresh-select" class="ctrl-select">
+      <option value="0">Off</option>
+      <option value="1">1 min</option>
+      <option value="5">5 min</option>
+      <option value="10">10 min</option>
+      <option value="30">30 min</option>
+      <option value="60">1 hr</option>
+      <option value="1440">1 day</option>
+    </select>
+    <span id="countdown" class="countdown hidden"></span>
+  </div>
+</div>
+
+<!-- ── RESULTS BAR ───────────────────────────────────────────────────────── -->
+<div class="results-bar">
+  <span id="results-count" class="results-count">0 items</span>
+  <span id="new-count" class="new-count hidden"></span>
+  <button id="btn-clear-filters" class="clear-all-btn hidden">✕ Clear filters</button>
+</div>
+
+<!-- ── MAIN LAYOUT (sidebar + cards) ────────────────────────────────────── -->
+<div class="page-layout">
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="sidebar">
+
+    <!-- Shown only on the Watchlist tab -->
+    <div id="sidebar-watchlist-section" class="sidebar-section hidden">
+      <div class="sidebar-head">
+        <span class="sidebar-title">Watchlist</span>
+      </div>
+      <div style="padding: 8px 12px;">
+        <button id="btn-edit-watchlist" class="btn-edit-watchlist">✏️ Edit keywords</button>
+      </div>
+    </div>
+
+    <!-- Shown on all other tabs -->
+    <div id="sidebar-brand-section" class="sidebar-section">
+      <div class="sidebar-head">
+        <span class="sidebar-title">Brands</span>
+        <button class="sidebar-clear" id="btn-clear-brands">Clear</button>
+      </div>
+      <div id="brand-list" class="check-list">
+        <div class="sidebar-empty">Run a scan first</div>
+      </div>
+    </div>
+
+    <div id="sidebar-model-section" class="sidebar-section">
+      <div class="sidebar-head">
+        <span class="sidebar-title">Models</span>
+        <button class="sidebar-clear" id="btn-clear-models">Clear</button>
+      </div>
+      <div id="model-list" class="check-list">
+        <div class="sidebar-empty">Select a brand above</div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- Edit Watchlist modal -->
+  <div id="wl-modal-overlay" class="wl-modal-overlay hidden">
+    <div class="wl-modal">
+      <div class="wl-modal-header">
+        <span class="wl-modal-title">Edit Watchlist Keywords</span>
+        <button id="wl-modal-close" class="wl-modal-close" title="Close">✕</button>
+      </div>
+      <p class="wl-modal-hint">One keyword per line. Case-insensitive.</p>
+      <textarea id="wl-textarea" class="wl-textarea" spellcheck="false"></textarea>
+      <div class="wl-modal-footer">
+        <button id="wl-btn-save" class="wl-btn-save">Save</button>
+        <button id="wl-btn-cancel" class="wl-btn-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Card grid -->
+  <main id="card-grid" class="card-grid">
+    <div class="empty-state">
+      <div class="empty-icon">📭</div>
+      <div class="empty-title">No results yet</div>
+      <div class="empty-sub">Click <strong>⟳ Refresh</strong> to run the first scan</div>
+    </div>
+  </main>
+
+</div><!-- /.page-layout -->
+
+<footer class="footer">
+  Auction Watchlist ·
+  <a href="https://lelang.go.id" target="_blank">lelang.go.id</a> ·
+  <a href="https://www.ibid.astra.co.id" target="_blank">ibid.astra.co.id</a> ·
+  <a href="https://www.jba.co.id" target="_blank">jba.co.id</a>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
