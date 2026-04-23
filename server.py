@@ -181,17 +181,27 @@ def _load_latest_results():
     with open(files[-1], encoding="utf-8") as f:
         new_items: list[dict] = json.load(f)
 
-    # Annotate each item with a stable first_seen timestamp.
-    # Re-use the timestamp from existing items when available so "oldest→newest"
-    # sorting stays stable across re-runs.
+    # Assign first_seen: prefer value already in the JSON (written by scraper),
+    # then value from current in-memory state, then now() for brand-new items.
+    now = time.time()
     existing_ts: dict[str, float] = {
         _item_key(i): i.get("first_seen", 0)
         for i in _state["items"]
     }
-    file_ts = files[-1].stat().st_mtime
     for item in new_items:
         k = _item_key(item)
-        item["first_seen"] = existing_ts.get(k) or file_ts
+        item["first_seen"] = (
+            item.get("first_seen")          # already in JSON from a previous load
+            or existing_ts.get(k)           # seen in current session
+            or now                          # genuinely new — stamp with now
+        )
+
+    # Persist first_seen back into the JSON so it survives server restarts
+    try:
+        with open(files[-1], "w", encoding="utf-8") as f:
+            json.dump(new_items, f, ensure_ascii=False)
+    except Exception:
+        pass
 
     with _lock:
         new_keys = {_item_key(i) for i in new_items}

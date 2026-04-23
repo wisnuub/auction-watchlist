@@ -63,6 +63,11 @@ function parsePrice(str) {
   if (!str) return 0;
   return parseInt(str.replace(/[^\d]/g, '') || '0', 10);
 }
+function _parseDate(raw) {
+  if (!raw) return 0;
+  try { const d = new Date(raw.replace(' ', 'T')); return isNaN(d) ? 0 : d.getTime(); }
+  catch { return 0; }
+}
 function fmtDate(raw) {
   if (!raw) return '';
   try {
@@ -575,6 +580,10 @@ function applyFilters() {
     list.sort((a,b)=>(b.first_seen||0)-(a.first_seen||0));
   } else if (S.sortBy==='oldest') {
     list.sort((a,b)=>(a.first_seen||0)-(b.first_seen||0));
+  } else if (S.sortBy==='date_asc') {
+    list.sort((a,b)=>_parseDate(a.date)-_parseDate(b.date));
+  } else if (S.sortBy==='date_desc') {
+    list.sort((a,b)=>_parseDate(b.date)-_parseDate(a.date));
   } else if (S.sortBy==='price_asc') {
     list.sort((a,b)=>parsePrice(a.price)-parsePrice(b.price));
   } else if (S.sortBy==='price_desc') {
