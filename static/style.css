@@ -665,8 +665,11 @@ a:hover { text-decoration: underline; }
   gap: 14px;
   flex-wrap: wrap;
 }
-.price       { font-size: 16px; font-weight: 700; color: var(--price); }
-.detail-item { font-size: 12px; color: var(--text-dim); }
+.price        { font-size: 16px; font-weight: 700; color: var(--price); }
+.highest-bid  { font-size: 13px; font-weight: 700; color: #f08060;
+                background: #2a1a10; border: 1px solid #6a3010;
+                border-radius: 3px; padding: 1px 7px; white-space: nowrap; }
+.detail-item  { font-size: 12px; color: var(--text-dim); }
 
 .card-footer { margin-top: auto; padding-top: 2px; }
 .view-btn {

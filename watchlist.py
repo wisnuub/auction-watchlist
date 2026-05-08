@@ -87,6 +87,7 @@ class AuctionItem:
     grade: str = ""
     category: str = ""    # Motor, Elektronik, Mobil, Lifestyle, …
     image_url: str = ""   # thumbnail if available
+    highest_bid: str = "" # current highest bid (requires login)
 
 
 def keyword_match(text: str) -> Optional[str]:
@@ -182,6 +183,120 @@ async def _cache_images_with_browser(pw, items: list, base_url: str):
             item.image_url = ""
 
     await browser.close()
+
+
+# ─── Lelang authentication (saved session for bid-history checks) ────────────
+
+LELANG_AUTH_FILE = Path(__file__).parent / "lelang_auth.json"
+LELANG_BIDDING   = "https://bidding.lelang.go.id/api/v1/pelaksanaan/lelang"
+LELANG_AUTH_API  = "https://api-auth.lelang.go.id"
+
+_BIDDING_HEADERS = {
+    "Accept":  "application/json",
+    "Origin":  "https://lelang.go.id",
+    "Referer": "https://lelang.go.id/",
+}
+
+
+def _load_lelang_auth() -> dict:
+    try:
+        return json.loads(LELANG_AUTH_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_lelang_auth(data: dict):
+    LELANG_AUTH_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+async def login_lelang(pw) -> bool:
+    """Open a visible browser so the user can log in to lelang.go.id.
+    Captures the JWT + cookies and saves to lelang_auth.json."""
+    print("\n  Opening browser — please log in to lelang.go.id…")
+    browser = await pw.chromium.launch(headless=False)
+    ctx = await browser.new_context(
+        user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    )
+    page = await ctx.new_page()
+    token: Optional[str] = None
+
+    async def on_response(r):
+        nonlocal token
+        if "api/token" in r.url and r.status == 200:
+            try:
+                d = await r.json()
+                t = d.get("token")
+                if t:
+                    token = t
+            except Exception:
+                pass
+
+    page.on("response", on_response)
+    await page.goto("https://lelang.go.id/login", timeout=30000)
+
+    print("  Waiting for login (up to 3 minutes)…")
+    for _ in range(180):
+        if token:
+            break
+        await asyncio.sleep(1)
+
+    if token:
+        cookies = await ctx.cookies()
+        _save_lelang_auth({"token": token, "cookies": cookies})
+        print("  ✓ Login successful — session saved to lelang_auth.json")
+    else:
+        print("  ✗ Login not detected — timed out.")
+
+    await browser.close()
+    return bool(token)
+
+
+async def _refresh_token(ctx) -> Optional[str]:
+    """Use saved cookies to get a fresh JWT from api-auth.lelang.go.id."""
+    try:
+        r = await ctx.request.post(
+            f"{LELANG_AUTH_API}/api/token/refresh",
+            headers={**_BIDDING_HEADERS, "Content-Type": "application/json"},
+            timeout=10000,
+        )
+        if r.status == 200:
+            d = await r.json()
+            return d.get("token")
+    except Exception:
+        pass
+    return None
+
+
+async def _fetch_lot_bid(ctx, lot_id: str, token: str) -> Optional[int]:
+    """Return the current highest bid (int rupiah) for a lelang lot, or None."""
+    auth_headers = {**_BIDDING_HEADERS, "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json"}
+    try:
+        # Join the bidding room (read-only; does not require deposit)
+        r = await ctx.request.post(
+            f"{LELANG_BIDDING}/mulai-sesi",
+            data=json.dumps({"auctionId": lot_id}),
+            headers=auth_headers,
+            timeout=8000,
+        )
+        if r.status != 200:
+            return None
+    except Exception:
+        return None
+    try:
+        r = await ctx.request.get(
+            f"{LELANG_BIDDING}/{lot_id}/riwayat",
+            headers=auth_headers,
+            timeout=8000,
+        )
+        d = await r.json()
+        bids = d.get("data") or []
+        if bids:
+            return int(bids[0]["bidAmount"])
+    except Exception:
+        pass
+    return None
 
 
 # ─── SCRAPER: lelang.go.id (pure REST API, no browser) ───────────────────────
@@ -294,7 +409,67 @@ async def scrape_lelang(pw, keywords, discover: bool = False) -> list[AuctionIte
     print("    Caching lelang thumbnails…")
     await _cache_images_with_browser(pw, results, "https://lelang.go.id")
 
+    # Fetch current highest bids (only if user has a saved session)
+    auth = _load_lelang_auth()
+    if auth:
+        await _fetch_all_bids(pw, results, auth)
+
     return results
+
+
+async def _fetch_all_bids(pw, items: list, auth: dict):
+    """Fetch current highest bids for upcoming lots using saved session."""
+    from datetime import timezone as tz
+    now = datetime.now(tz.utc)
+
+    # Only check lots closing within 14 days that have a lotLelangId-style URL
+    def closes_soon(item) -> bool:
+        try:
+            d = datetime.fromisoformat(item.date.replace(" ", "T"))
+            if d.tzinfo is None:
+                d = d.replace(tzinfo=tz.utc)
+            return (d - now).days <= 14
+        except Exception:
+            return True  # include if date unparseable
+
+    targets = [i for i in items if i.url and "detail-auction" in i.url and closes_soon(i)]
+    if not targets:
+        return
+
+    print(f"    Fetching bid history for {len(targets)} upcoming lot(s)…")
+
+    browser = await pw.chromium.launch(headless=True)
+    ctx = await browser.new_context(
+        user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    )
+    # Restore saved cookies so the refresh-token flow works
+    if auth.get("cookies"):
+        await ctx.add_cookies(auth["cookies"])
+
+    # Get a fresh token (saved token may be expired)
+    token = await _refresh_token(ctx)
+    if not token:
+        token = auth.get("token")  # fall back to saved token
+    if not token:
+        print("    Could not refresh token — skipping bid history.")
+        await browser.close()
+        return
+
+    ok = fail = 0
+    for item in targets:
+        # Extract lot UUID from URL: /kpknl/{id}/detail-auction/{lot_uuid}
+        lot_id = item.url.rstrip("/").split("/")[-1]
+        amount = await _fetch_lot_bid(ctx, lot_id, token)
+        if amount is not None:
+            item.highest_bid = fmt_price(amount)
+            ok += 1
+        else:
+            fail += 1
+        await asyncio.sleep(0.3)  # gentle pacing
+
+    await browser.close()
+    print(f"    Bid history: {ok} fetched, {fail} skipped")
 
 
 # ─── SCRAPER: ibid.astra.co.id (REST API with auto-discovered key) ────────────
@@ -712,7 +887,19 @@ def main():
         "--discover", action="store_true",
         help="Print API calls for debugging"
     )
+    parser.add_argument(
+        "--login", action="store_true",
+        help="Log in to lelang.go.id and save session for bid-history checks"
+    )
     args = parser.parse_args()
+
+    if args.login:
+        async def _do_login():
+            async with async_playwright() as pw:
+                await login_lelang(pw)
+        asyncio.run(_do_login())
+        return
+
     asyncio.run(run(args.site, args.discover))
 
 

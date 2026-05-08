@@ -636,10 +636,11 @@ function createCard(item) {
         ${condition?`<span class="doc-badge cond-badge">Kondisi: ${escHtml(condition)}</span>`:''}
       </div>
       <div class="card-details">
-        ${item.price   ?`<span class="price">${escHtml(item.price)}</span>`:''}
-        ${item.lot     ?`<span class="detail-item">📦 Lot ${escHtml(item.lot)}</span>`:''}
-        ${item.location?`<span class="detail-item">📍 ${escHtml(item.location)}</span>`:''}
-        ${item.date    ?`<span class="detail-item">📅 ${escHtml(fmtDate(item.date))}</span>`:''}
+        ${item.price       ?`<span class="price">${escHtml(item.price)}</span>`:''}
+        ${item.highest_bid ?`<span class="highest-bid">↑ ${escHtml(item.highest_bid)}</span>`:''}
+        ${item.lot         ?`<span class="detail-item">📦 Lot ${escHtml(item.lot)}</span>`:''}
+        ${item.location    ?`<span class="detail-item">📍 ${escHtml(item.location)}</span>`:''}
+        ${item.date        ?`<span class="detail-item">📅 ${escHtml(fmtDate(item.date))}</span>`:''}
       </div>
       <div class="card-footer">
         ${item.url?`<a class="view-btn" href="${escHtml(item.url)}" target="_blank" rel="noopener">View Listing →</a>`:''}

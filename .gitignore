@@ -1,5 +1,6 @@
 results/
 subscriptions.json
+lelang_auth.json
 __pycache__/
 *.pyc
 .env
