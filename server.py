@@ -10,7 +10,9 @@ import asyncio
 import glob
 import hashlib
 import json
+import os
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
@@ -233,7 +235,9 @@ def _run_scraper():
         _state["scrape_error"] = None
     try:
         proc = subprocess.run(
-            ["python3", str(BASE_DIR / "watchlist.py")],
+            # same interpreter as the server (its venv has Playwright); "python3" on
+            # Windows resolves to the Store stub or another install without deps
+            [sys.executable, str(BASE_DIR / "watchlist.py")],
             cwd=str(BASE_DIR),
             timeout=420,
             capture_output=True,
@@ -377,6 +381,22 @@ def api_refresh():
     return jsonify({"status": "started"})
 
 
+def _auto_scrape_loop():
+    """Scrape shortly after startup, then every SCRAPE_INTERVAL_MIN minutes (default 30)."""
+    interval = max(5, int(os.getenv("SCRAPE_INTERVAL_MIN", "30"))) * 60
+    time.sleep(15)
+    while True:
+        with _lock:
+            busy = _state["is_scraping"]
+        if not busy:
+            _run_scraper()
+            with _lock:
+                err = _state["scrape_error"]
+            print(f"  Auto-scrape done: {len(_state['items'])} items" + (f" (error: {err[:120]})" if err else ""),
+                  flush=True)
+        time.sleep(interval)
+
+
 # ─── Image proxy (avoids ERR_BLOCKED_BY_ORB for cross-origin thumbnails) ──────
 
 PROXY_ALLOWED_HOSTS = {
@@ -476,5 +496,7 @@ if __name__ == "__main__":
     ts = datetime.fromtimestamp(_state["last_updated"]).strftime("%Y-%m-%d %H:%M") if _state["last_updated"] else "none"
     print(f"  Loaded {total} items from last scan ({ts})")
     print(f"  Open → http://localhost:8765")
+    threading.Thread(target=_auto_scrape_loop, daemon=True).start()
+    print(f"  Auto-scrape scheduler started (every {os.getenv('SCRAPE_INTERVAL_MIN', '30')} min)", flush=True)
 
     app.run(host="localhost", port=8765, debug=False, use_reloader=False)
