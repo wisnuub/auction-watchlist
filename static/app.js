@@ -54,6 +54,9 @@ const S = {
   closingSoon: false,
 
   view: localStorage.getItem('wl.view') || 'grid',
+  feePct: parseFloat(localStorage.getItem('wl.feePct') ?? '5'),
+  feeFixed: parseInt(localStorage.getItem('wl.feeFixed') ?? '0', 10),
+  fbLoggedIn: null,
   page: 1,
   filtered: [],
 };
@@ -142,8 +145,13 @@ function fmtAge(sec) {
   return `${Math.floor(s / 86400)} hari lalu`;
 }
 // Countdown pill for a deadline
-function timeLeft(ts) {
+function timeLeft(ts, sold = false, start = 0) {
+  if (sold) return { cls: 'pill-closed', text: 'Terjual' };
   if (!ts) return null;
+  if (start && start > Date.now()) {
+    const ms0 = start - Date.now();
+    if (ms0 < DAY) return { cls: 'pill-soon', text: `Buka ${new Date(start).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':')}` };
+  }
   const ms = ts - Date.now();
   if (ms <= 0) return { cls: 'pill-closed', text: 'Sudah tutup' };
   const h = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3);
@@ -272,6 +280,11 @@ function annotate(item) {
   item._end = parseDeadline(item.date);
   item._ts = parseDeadline(item.deposit_deadline) || item._end;
   item._deposit = parsePrice(item.deposit);
+  item._start = parseDeadline(item.start_date);
+  item._sold = !!item.sold;
+  item._year = item.year || '';
+  item._sellerOrg = titleCaseAll(item.seller_org || '').replace(/\bKpk\b/, 'KPK');
+  item._warn = /tidak|karat|wajib|blokir|tanpa|hilang|rusak|banjir|sengketa|ditemukan/i.test(item.note || '');
   item._price = parsePrice(item.price);
   item._bid = parsePrice(item.highest_bid);
   item._brand = detectBrand(item.title || '');
@@ -285,8 +298,10 @@ function annotate(item) {
 function refreshDynamic() {
   const now = Date.now();
   for (const it of S.items) {
-    it._closed = it._ts > 0 && it._ts <= now;
+    it._closed = it._sold || (it._ts > 0 && it._ts <= now);
     it._kw = S.kwLoaded ? matchKeyword(it.title) : (it.keyword || '');
+    const med = it.market && it.market.median;
+    it._profit = (med && it._price) ? Math.round(med - it._price * (1 + S.feePct / 100) - S.feeFixed) : null;
   }
 }
 
@@ -337,11 +352,15 @@ function baseFilter(list, { skipCat = false, skipSite = false, skipBrand = false
 function sortList(list) {
   const now = Date.now();
   const closingKey = i => (!i._ts ? 3e15 : i._ts <= now ? 2e15 + (now - i._ts) : i._ts);
+  const lateKey = i => (!i._ts ? -1 : i._ts <= now ? -2e15 + i._ts : i._ts);
   const by = {
     closing: (a, b) => closingKey(a) - closingKey(b),
+    closing_late: (a, b) => lateKey(b) - lateKey(a),
     newest: (a, b) => (b.first_seen || 0) - (a.first_seen || 0),
+    oldest: (a, b) => (a.first_seen || 0) - (b.first_seen || 0),
     price_asc: (a, b) => (a._price || Infinity) - (b._price || Infinity),
     price_desc: (a, b) => b._price - a._price,
+    profit: (a, b) => (b._profit ?? -Infinity) - (a._profit ?? -Infinity),
   }[S.sort] || (() => 0);
   return list.sort((a, b) => (by(a, b) || closingKey(a) - closingKey(b)));
 }
@@ -358,15 +377,28 @@ function imgSrc(item) {
 }
 
 function cardHtml(item, idx = 0) {
-  const tl = timeLeft(item._ts);
+  const tl = timeLeft(item._ts, item._sold, item._start);
   const src = imgSrc(item);
   const kw = item._kw;
   const hasDeposit = item.deposit_deadline && item._end && item._end !== item._ts;
-  const deadlineLabel = hasDeposit ? 'Setor jaminan s/d' : item._site === 'lelang' ? 'Batas penawaran' : 'Jadwal lelang';
+  const deadlineLabel = hasDeposit ? 'Setor jaminan s/d' : item._site === 'lelang' ? 'Batas penawaran' : 'Lelang tutup';
+  const isVehicle = item._cat === 'motor' || item._cat === 'mobil';
+  const ownTitle = item.ownership ? `Bukti kepemilikan: ${item.ownership}` : '';
+  const ownTags = [];
+  for (const doc of ['STNK', 'BPKB']) {
+    const v = item[`doc_${doc.toLowerCase()}`];
+    if (v === 'ada') ownTags.push({ text: `${doc} ✓`, cls: 'tag-ok', title: ownTitle });
+    else if (v === 'tidak') ownTags.push({ text: `${doc} ✗`, cls: 'tag-bad', title: ownTitle });
+  }
+  if (!ownTags.length && isVehicle && item._site === 'lelang' && (item._year || item.seller_org)) {
+    ownTags.push({ text: 'Surat tidak disebut', cls: 'tag-bad', title: ownTitle || 'Bukti kepemilikan tidak dicantumkan' });
+  }
   const tags = [
+    ...ownTags,
+    ...(item._year && !item._extra.includes(item._year) ? [{ text: item._year, cls: '' }] : []),
     ...(item.grade ? [{ text: `Grade ${item.grade}`, cls: '' }] : []),
     ...item._extra.map(t => ({ text: t, cls: '' })),
-    ...item._tags,
+    ...item._tags.filter(t => !ownTags.some(o => o.text.split(' ')[0] === t.text.split(' ')[0])),
   ];
   const delay = Math.min(idx, 12) * 25;
   return `
@@ -391,15 +423,83 @@ function cardHtml(item, idx = 0) {
         <div class="card-price">${item._price ? `<small>${item._site === 'lelang' ? 'Limit' : 'Harga dasar'}</small>${esc(fmtRp(item._price))}` : '<small>Harga belum tersedia</small>'}</div>
         ${item._bid ? `<div class="card-bid">Penawaran tertinggi ${esc(fmtRp(item._bid))}</div>` : ''}
       </div>
+      ${marketHtml(item)}
       <div class="card-meta">
         ${item._loc ? `<span><svg><use href="#i-pin"/></svg><em>${esc(item._loc)}</em></span>` : ''}
         ${item._ts ? `<span title="${deadlineLabel}"><svg><use href="#i-clock"/></svg><em>${deadlineLabel} ${esc(fmtDateTime(item._ts))}</em></span>` : ''}
         ${hasDeposit ? `<span title="Batas akhir penawaran"><svg><use href="#i-gavel"/></svg><em>Penawaran s/d ${esc(fmtDateTime(item._end))}</em></span>` : ''}
+        ${item._start && item._start > Date.now() ? `<span><svg><use href="#i-gavel"/></svg><em>Buka ${esc(fmtDateTime(item._start))}</em></span>` : ''}
         ${item._deposit ? `<span><svg><use href="#i-sliders"/></svg><em>Jaminan ${esc(fmtRp(item._deposit))}</em></span>` : ''}
+        ${item._sellerOrg ? `<span title="Penjual"><svg><use href="#i-list"/></svg><em>${esc(item._sellerOrg)}</em></span>` : ''}
       </div>
-      ${tags.length ? `<div class="card-tags">${tags.map(t => `<span class="tag ${t.cls}">${esc(t.text)}</span>`).join('')}</div>` : ''}
+      ${item.note ? `<div class="card-note${item._warn ? ' warn' : ''}" title="${esc(item.note)}">${item._warn ? '⚠ ' : ''}${esc(item.note)}</div>` : ''}
+      ${tags.length ? `<div class="card-tags">${tags.map(t => `<span class="tag ${t.cls}"${t.title ? ` title="${esc(t.title)}"` : ''}>${esc(t.text)}</span>`).join('')}</div>` : ''}
     </div>
   </article>`;
+}
+
+// ── FB Marketplace block ────────────────────────────────────────────────────
+function marketHtml(item) {
+  if (!item.market_query) return '';
+  const m = item.market;
+  if (item.market_pending) {
+    return S.fbLoggedIn === false
+      ? `<div class="mkt mkt-pending">Harga FB: menunggu akun FB dihubungkan</div>`
+      : `<div class="mkt mkt-pending"><span class="mini-spin"></span>Mengecek harga di FB…</div>`;
+  }
+  if (!m) {
+    return `<button class="mkt mkt-btn" data-mkt="${esc(item.url)}">Cek harga pasaran FB</button>`;
+  }
+  const age = m.ts ? fmtAge(m.ts) : '';
+  if (!m.median) {
+    return `<div class="mkt"><span class="mkt-muted">Belum ada pembanding di FB</span>
+      <a class="mkt-link" href="${esc(m.search_url)}" target="_blank" rel="noopener">Lihat</a>
+      <button class="mkt-re" data-mkt="${esc(item.url)}" title="Cek ulang (${esc(age)})">↻</button></div>`;
+  }
+  const p = item._profit;
+  const pc = p == null ? '' : p >= 0 ? 'up' : 'down';
+  const pct = (p != null && item._price) ? Math.round(p / (item._price * (1 + S.feePct / 100) + S.feeFixed) * 100) : null;
+  return `<div class="mkt">
+    <div class="mkt-row">
+      <span class="mkt-label">Pasaran FB</span>
+      <b>${esc(fmtRpShort(m.median))}</b>
+      <span class="mkt-muted">${m.n} iklan${m.year_exact ? '' : ', tahun campur'}</span>
+    </div>
+    ${p != null ? `<div class="mkt-profit ${pc}" title="Median FB dikurangi limit + biaya ${S.feePct}%${S.feeFixed ? ' + ' + fmtRpShort(S.feeFixed) : ''}. Harga menang biasanya di atas limit.">
+      ${p >= 0 ? 'Potensi untung' : 'Rugi'} ${esc(fmtRpShort(Math.abs(p)))}${pct != null ? ` (${p >= 0 ? '+' : '−'}${Math.abs(pct)}%)` : ''}</div>` : ''}
+    <div class="mkt-row mkt-foot">
+      <span class="mkt-muted">${esc(fmtRpShort(m.low))} sampai ${esc(fmtRpShort(m.high))} · ${esc(age)}</span>
+      <a class="mkt-link" href="${esc(m.search_url)}" target="_blank" rel="noopener">Lihat iklan</a>
+      <button class="mkt-re" data-mkt="${esc(item.url)}" title="Cek ulang">↻</button>
+    </div>
+  </div>`;
+}
+
+let _mktPoll = null;
+async function checkMarket(url) {
+  try {
+    const r = await fetch('/api/market/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    const d = await r.json();
+    if (!r.ok) return toast(d.error || 'Gagal', true);
+    if (!d.logged_in) toast('Facebook belum login di server, pengecekan menunggu login', true);
+    else toast(d.position > 0 ? `Masuk antrean cek FB (#${d.position + 1})` : 'Mengecek harga di FB, sekitar 30 detik');
+    const it = S.items.find(i => i.url === url);
+    if (it) { it.market_pending = true; renderGrid(); renderSpotlight(); }
+    startMarketPoll();
+  } catch { toast('Gagal menghubungi server', true); }
+}
+function startMarketPoll() {
+  if (_mktPoll) return;
+  _mktPoll = setInterval(async () => {
+    try {
+      const st = await (await fetch('/api/market/status')).json();
+      if (!st.queued && !st.current) {
+        clearInterval(_mktPoll); _mktPoll = null;
+        await loadItems(); renderAll({ keepPage: true });
+        if (st.error) toast(`FB: ${st.error}`, true);
+      }
+    } catch {}
+  }, 8000);
 }
 
 // ── Rendering: sections ─────────────────────────────────────────────────────
@@ -854,6 +954,9 @@ function bindEvents() {
     if (act?.dataset.action === 'scan') return triggerScan();
     if (act?.dataset.action === 'keywords') return openDrawer();
 
+    const mk = e.target.closest('[data-mkt]');
+    if (mk) { e.preventDefault(); e.stopPropagation(); return checkMarket(mk.dataset.mkt); }
+
     const star = e.target.closest('[data-star]');
     if (star) {
       e.preventDefault(); e.stopPropagation();
@@ -863,6 +966,18 @@ function bindEvents() {
       else openDrawer(suggestKeyword(item));
     }
   });
+
+  $('fee-pct').value = S.feePct;
+  $('fee-fixed').value = S.feeFixed ? (S.feeFixed / 1e6).toLocaleString('id-ID') + 'jt' : '';
+  const onFee = () => {
+    S.feePct = parseFloat(String($('fee-pct').value).replace(',', '.')) || 0;
+    S.feeFixed = parsePriceInput($('fee-fixed').value);
+    localStorage.setItem('wl.feePct', S.feePct);
+    localStorage.setItem('wl.feeFixed', S.feeFixed);
+    renderAll({ keepPage: true });
+  };
+  $('fee-pct').addEventListener('change', onFee);
+  $('fee-fixed').addEventListener('change', onFee);
 
   $('btn-load-more').addEventListener('click', () => { S.page++; renderGrid(); });
   // Infinite scroll
@@ -904,6 +1019,14 @@ async function init() {
   }
   renderAll();
   if (S.scraping) startFastPoll();
+  if (S.items.some(i => i.market_pending)) startMarketPoll();
+  fetch('/api/market/status').then(r => r.json()).then(st => {
+    S.fbLoggedIn = st.logged_in;
+    if (!st.logged_in) { renderGrid(); renderSpotlight(); }
+    $('fb-status').textContent = st.logged_in
+      ? `Terhubung (pencarian di area ${st.city}). Lot incaran dicek otomatis, lot lain lewat tombol "Cek harga pasaran FB".`
+      : 'Belum login. Pengecekan harga akan menunggu sampai akun FB dihubungkan di PC server.';
+  }).catch(() => {});
 
   // Background: pick up finished scans, keep countdowns + "x mnt lalu" fresh
   setInterval(checkStatus, 60000);

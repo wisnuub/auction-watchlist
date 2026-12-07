@@ -222,6 +222,13 @@ button.stat:hover { border-color: var(--border-2); transform: translateY(-1px); 
   background-repeat: no-repeat; background-position: right 12px center; background-size: 16px;
 }
 .select option { background: var(--surface); }
+.sort-wrap {
+  display: inline-flex; align-items: center; height: 38px; padding-left: 14px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+}
+.sort-label { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.sort-wrap .select { border: 0; background-color: transparent; height: 36px; padding-left: 8px; }
+.sort-wrap:focus-within { border-color: var(--gold); }
 
 .input {
   height: 40px; padding: 0 14px; border-radius: var(--radius-sm);
@@ -338,7 +345,12 @@ button.stat:hover { border-color: var(--border-2); transform: translateY(-1px); 
 .card-meta span { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .card-meta span > em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-meta svg { width: 14px; height: 14px; color: var(--faint); }
-.card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 2px; }
+.card-note {
+  position: relative; z-index: 2; font-size: 12px; color: var(--muted); line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.card-note.warn { color: #ffb3bd; background: var(--red-soft); border-radius: 8px; padding: 6px 8px; }
+.card-tags { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 2px; }
 .tag {
   height: 22px; padding: 0 8px; border-radius: 6px; display: inline-flex; align-items: center;
   font-size: 11.5px; font-weight: 600; background: var(--surface-2); color: var(--muted);
@@ -458,8 +470,8 @@ button.stat:hover { border-color: var(--border-2); transform: translateY(-1px); 
   .view-grid .pill { height: 22px; padding: 0 7px; font-size: 10.5px; }
   .view-grid .pill-site-name { display: none; }
   .view-grid .star-btn { width: 28px; height: 28px; }
-  .view-grid .card-tags { display: none; }
-  .spotlight-row .card-tags { display: flex; }
+  .view-grid .card-tags { gap: 4px; }
+  .view-grid .tag { height: 19px; padding: 0 6px; font-size: 10.5px; }
 
   .view-list .card-media { width: 120px; min-height: 0; }
   .view-list .card-body { padding: 10px 12px; gap: 5px; }
@@ -476,4 +488,42 @@ button.stat:hover { border-color: var(--border-2); transform: translateY(-1px); 
 @media (hover: none) {
   .card:hover { transform: none; box-shadow: none; }
   .card:hover .card-media img { transform: none; }
+}
+
+/* ── FB market block ─────────────────────────────────────────────────────── */
+.mkt {
+  position: relative; z-index: 2;
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; border-radius: 10px;
+  background: var(--bg-2); border: 1px solid var(--border); font-size: 12.5px;
+}
+.mkt-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mkt-row b { font-size: 14px; }
+.mkt-label { color: #8fb4ff; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.mkt-muted { color: var(--faint); font-size: 12px; }
+.mkt-foot { gap: 6px; }
+.mkt-foot .mkt-muted { flex: 1; min-width: 0; }
+.mkt-link { color: #8fb4ff; font-weight: 600; font-size: 12px; text-decoration: none; }
+.mkt-link:hover { text-decoration: underline; }
+.mkt-re { border: 0; background: none; color: var(--faint); padding: 0 2px; font-size: 14px; line-height: 1; }
+.mkt-re:hover { color: var(--text); }
+.mkt-profit { font-weight: 800; font-size: 14px; }
+.mkt-profit.up { color: var(--green); }
+.mkt-profit.down { color: var(--red); }
+.mkt-btn {
+  flex-direction: row; align-items: center; justify-content: center; cursor: pointer;
+  color: #8fb4ff; font-weight: 700; border-style: dashed; transition: background .15s, border-color .15s;
+}
+.mkt-btn:hover { background: rgba(91,157,255,.08); border-color: #5b9dff; }
+.mkt-pending { flex-direction: row; align-items: center; gap: 8px; color: var(--muted); }
+.mini-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-2); border-top-color: #8fb4ff; animation: spin .8s linear infinite; }
+
+.drawer-section { padding: 14px 20px; border-top: 1px solid var(--border); }
+.drawer-section h4 { margin: 0; font-size: 14.5px; }
+.fee-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.fee-grid label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+@media (max-width: 760px) {
+  .view-grid .mkt { padding: 6px 7px; font-size: 11px; }
+  .view-grid .mkt-foot .mkt-muted { display: none; }
+  .view-grid .mkt-profit { font-size: 12.5px; }
 }

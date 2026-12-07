@@ -15,12 +15,13 @@ Usage:
 
 import asyncio
 import hashlib
+import html
 import json
 import re
 import sys
 import argparse
 from dataclasses import dataclass, asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote_plus
@@ -93,6 +94,18 @@ class AuctionItem:
     deposit: str = ""
     deposit_deadline: str = ""
     seller: str = ""
+    # lelang.go.id detail (landing-page/info): only fetched once per lot
+    year: str = ""
+    ownership: str = ""      # "STNK", "BPKB", "STNK & BPKB", "" = not stated
+    ownership_no: str = ""
+    doc_stnk: str = ""       # "ada" / "tidak" / "" (not stated)
+    doc_bpkb: str = ""
+    plate: str = ""
+    color: str = ""
+    seller_org: str = ""     # e.g. "Komisi Pemberantasan Korupsi"
+    start_date: str = ""     # iBid: bidding opens (`date` is when it closes)
+    sold: bool = False       # iBid: auction_status_sold
+    note: str = ""           # iBid description, plain text (often legal warnings)
 
 
 def keyword_match(text: str) -> Optional[str]:
@@ -131,9 +144,13 @@ def fmt_price(raw) -> str:
         return str(raw)
 
 
+WIB = timezone(timedelta(hours=7))
+
+
 def unix_to_date(ts) -> str:
+    """Auction sites are in WIB; the PC may not be (it runs on UTC+8)."""
     try:
-        return datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d %H:%M")
+        return datetime.fromtimestamp(int(ts), WIB).strftime("%Y-%m-%d %H:%M")
     except Exception:
         return str(ts)
 
@@ -349,6 +366,91 @@ def lelang_image(item: dict) -> str:
     return ""
 
 
+LELANG_INFO_API = "https://api.lelang.go.id/api/v1/landing-page/info/"
+_LELANG_DETAIL_CACHE = Path(__file__).parent / "results" / "lelang_details_v2.json"
+
+_NEG = r"(?:TIDAK|TDK|TAK|HILANG|BELUM)"
+_DOC_ALIASES = {"STNK": r"STNK\w?", "BPKB": r"B[PK]K[ABP]?B?|BPKP|BKB"}
+
+
+def classify_docs(texts: list[str], stnk_fields: list[str]) -> dict:
+    """Turn lelang's free-text 'bukti kepemilikan' into STNK/BPKB = ada/tidak/''.
+    Examples it handles: 'BPKB ADA / STNK TIDAK ADA', 'TIDAK ADA BPKB DAN STNK',
+    'STNK DAN BPKB TIDAK ADA', 'HILANG SESUAI SURAT KETERANGAN ...', 'TANPA BUKTI'."""
+    text = " ; ".join(t for t in texts if t).upper()
+    out = {}
+    for doc, pat in _DOC_ALIASES.items():
+        d = rf"(?<![A-Z])(?:{pat})(?![A-Z])"
+        if not re.search(d, text):
+            out[doc] = ""
+            continue
+        neg = (re.search(rf"{d}(?:\s*(?:DAN|&|,|/)\s*\w+)?\s*:?\s*{_NEG}", text)
+               or re.search(rf"(?:{_NEG}\s+ADA|TANPA)\s+(?:\w+\s+(?:DAN|&|/)\s+)?{d}", text))
+        out[doc] = "tidak" if neg else "ada"
+    general_neg = re.search(r"TIDAK ADA|TANPA|HILANG|TIDAK MEMILIKI|SURAT PERNYATAAN", text)
+    if general_neg:
+        for doc in out:
+            out[doc] = out[doc] or "tidak"
+    # a real STNK number in the dedicated field beats a vague text
+    if out["STNK"] != "tidak" and any(re.search(r"\d{4,}", f or "") for f in stnk_fields):
+        out["STNK"] = "ada"
+    return out
+
+
+def _detail_from_info(data: dict) -> dict:
+    content = data.get("content") or {}
+    barangs = content.get("barangs") or []
+    b = barangs[0] if barangs else {}
+    texts = [(x.get("buktiKepemilikan") or "").strip() for x in barangs]
+    stnks = [(x.get("stnk") or "").strip() for x in barangs]
+    docs = classify_docs(texts, stnks)
+    seller = content.get("seller") or {}
+    raw = " / ".join(dict.fromkeys(t for t in texts if t and t != "-"))
+    return {
+        "year": str(b.get("tahun") or "").strip(),
+        "ownership": raw[:160],
+        "doc_stnk": docs["STNK"],
+        "doc_bpkb": docs["BPKB"],
+        "ownership_no": (b.get("buktiKepemilikanNo") or b.get("stnk") or "").strip(),
+        "plate": (b.get("nopol") or "").strip(),
+        "color": (b.get("warna") or "").strip(),
+        "seller_org": (seller.get("namaOrganisasiPenjual") or seller.get("namaPenjual") or "").strip(),
+    }
+
+
+async def _enrich_lelang_details(req, items: list) -> None:
+    """Fill year/ownership/plate/... for vehicle lots and watchlist hits.
+    Details never change for a lot, so they're cached by lot id forever."""
+    try:
+        cache = json.loads(_LELANG_DETAIL_CACHE.read_text(encoding="utf-8"))
+    except Exception:
+        cache = {}
+    want = [i for i in items if i.category in ("Motor", "Mobil") or i.keyword]
+    todo = {i.url.rstrip("/").rsplit("/", 1)[-1] for i in want} - set(cache)
+    if todo:
+        print(f"    Fetching {len(todo)} lelang lot detail(s)…")
+    sem = asyncio.Semaphore(6)
+
+    async def one(lot_id: str):
+        async with sem:
+            try:
+                r = await req.get(LELANG_INFO_API + lot_id, timeout=15000)
+                if r.status == 200:
+                    cache[lot_id] = _detail_from_info((await r.json()).get("data") or {})
+            except Exception:
+                pass
+
+    await asyncio.gather(*(one(x) for x in todo))
+    if todo:
+        _LELANG_DETAIL_CACHE.parent.mkdir(exist_ok=True)
+        _LELANG_DETAIL_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    for i in want:
+        d = cache.get(i.url.rstrip("/").rsplit("/", 1)[-1])
+        if d:
+            for k, v in d.items():
+                setattr(i, k, v)
+
+
 async def scrape_lelang(pw, keywords, discover: bool = False) -> list[AuctionItem]:
     """Fetch ALL lots from lelang.go.id across all categories (no keyword filter)."""
     results: list[AuctionItem] = []
@@ -412,6 +514,12 @@ async def scrape_lelang(pw, keywords, discover: bool = False) -> list[AuctionIte
             if page_num >= total_pages or page_num >= MAX_PAGES:
                 break
             page_num += 1
+
+    # Year / STNK / plate etc. from the detail endpoint (vehicles + watchlist hits)
+    try:
+        await _enrich_lelang_details(req, results)
+    except Exception as e:
+        print(f"    [lelang/detail] Error: {e}")
 
     await req.dispose()
 
@@ -600,7 +708,16 @@ async def scrape_ibid(pw, keywords, discover: bool = False) -> list[AuctionItem]
 
                 auction = item.get("auction") or {}
                 ts = auction.get("auction_date_start")
-                auction_date = unix_to_date(ts) if ts else ""
+                ts_end = auction.get("auction_date_end")
+                start_date = unix_to_date(ts) if ts else ""
+                auction_date = unix_to_date(ts_end) if ts_end else start_date
+                sold = bool(auction.get("auction_status_sold")) or bool(auction.get("auction_status_done"))
+                note = html.unescape(re.sub(r"<[^>]+>", " ", item.get("description") or ""))
+                note = re.sub(r"\s+", " ", note.replace("�", " ")).strip(" -/")
+                img_names = " ".join(str(x.get("ImageName") or "") for x in (item.get("images") or [])).upper()
+                ownership = " & ".join(k for k in ("STNK", "BPKB") if k in img_names)
+                doc_stnk = "ada" if "STNK" in img_names else ""
+                doc_bpkb = "ada" if "BPKB" in img_names else ""
                 auction_company = auction.get("auction_company", "")
                 lot = item.get("item_lot", "")
                 grade = item.get("item_grade", "")
@@ -621,6 +738,13 @@ async def scrape_ibid(pw, keywords, discover: bool = False) -> list[AuctionItem]
                     grade=str(grade),
                     category=category,
                     image_url=item.get("main_thumbnail", ""),
+                    year=year,
+                    start_date=start_date,
+                    sold=sold,
+                    note=note[:400],
+                    ownership=ownership,
+                    doc_stnk=doc_stnk,
+                    doc_bpkb=doc_bpkb,
                 ))
 
             if not items or offset + per_page >= total or offset >= MAX_PAGES * per_page:

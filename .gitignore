@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 .env
 ntfy_topic.txt
+.fb-profile/

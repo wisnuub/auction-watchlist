@@ -11,12 +11,15 @@ import glob
 import hashlib
 import json
 import os
+import random
 import re
 import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+WIB = timezone(timedelta(hours=7))
 from pathlib import Path
 
 import requests
@@ -154,7 +157,8 @@ def _auction_ts(item: dict) -> float | None:
         return None
     for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M"):
         try:
-            return datetime.strptime(raw, fmt).timestamp()
+            dt = datetime.strptime(raw, fmt)
+            return (dt if dt.tzinfo else dt.replace(tzinfo=WIB)).timestamp()
         except ValueError:
             continue
     return None
@@ -170,7 +174,7 @@ def _short_title(title: str) -> str:
 
 def _deadline_str(item: dict) -> str:
     ts = _auction_ts(item)
-    return datetime.fromtimestamp(ts).strftime("%d %b %H:%M") if ts else (item.get("date") or "?")
+    return datetime.fromtimestamp(ts, WIB).strftime("%d %b %H:%M") if ts else (item.get("date") or "?")
 
 
 def _ntfy_send(topic: str, title: str, message: str, click: str, tags: list[str]):
@@ -189,7 +193,7 @@ def _notify_matches(items: list[dict]):
             notified = set()
         now = time.time()
         fresh = [i for i in items
-                 if i.get("keyword") and _notify_key(i) not in notified
+                 if i.get("keyword") and not i.get("sold") and _notify_key(i) not in notified
                  and (_auction_ts(i) or now + 1) > now]   # skip auctions already over
         if not fresh:
             return
@@ -317,6 +321,7 @@ def _load_latest_results():
 
     # Phone alerts for watchlist matches not announced yet (outside lock)
     threading.Thread(target=_notify_matches, args=(new_items,), daemon=True).start()
+    _market_auto_enqueue(new_items)
 
     # Cache any lelang images that still have original URLs (requires browser session)
     uncached_count = sum(1 for i in new_items
@@ -358,6 +363,95 @@ def _run_scraper():
             _state["is_scraping"] = False
 
 
+# ─── Facebook Marketplace price reference ────────────────────────────────────
+# One background worker runs searches one at a time with random pauses, so a
+# scan never hammers Facebook. Watchlist matches are queued after every scrape;
+# the "Cek harga FB" button queues a single lot at the front.
+
+import fb_market
+
+MARKET_MAX_PER_HOUR = int(os.getenv("MARKET_MAX_PER_HOUR", "30"))
+_mq: list[dict] = []            # pending items, front = next
+_mq_queries: set[str] = set()
+_mq_cv = threading.Condition()
+_market_state = {"current": None, "error": None, "done_times": []}
+
+
+def _market_enqueue(items: list[dict], front: bool = False) -> int:
+    cache = fb_market.load_cache()
+    added = 0
+    with _mq_cv:
+        for it in items:
+            q = fb_market.market_query(it)
+            if not q or q in _mq_queries:
+                continue
+            if not front and fb_market.cached(q, cache):
+                continue
+            _mq_queries.add(q)
+            (_mq.insert(0, it) if front else _mq.append(it))
+            added += 1
+        if added:
+            _mq_cv.notify()
+    return added
+
+
+def _market_worker():
+    while True:
+        with _mq_cv:
+            while not _mq:
+                _mq_cv.wait()
+            item = _mq[0]
+        if not fb_market.is_logged_in():
+            _market_state["error"] = "Belum login Facebook"
+            time.sleep(60)
+            continue
+        # hourly budget
+        now = time.time()
+        _market_state["done_times"] = [t for t in _market_state["done_times"] if now - t < 3600]
+        if len(_market_state["done_times"]) >= MARKET_MAX_PER_HOUR:
+            time.sleep(60)
+            continue
+        q = fb_market.market_query(item)
+        _market_state["current"] = q
+        try:
+            res = fb_market.lookup(item, force=True)
+            _market_state["error"] = None
+            print(f"  [fb] {q}: n={res.get('n') if res else 0} median={res.get('median') if res else '-'}", flush=True)
+        except Exception as exc:
+            _market_state["error"] = str(exc)[:200]
+            print(f"  [fb] {q} failed: {exc}", flush=True)
+            if "session" in str(exc).lower():
+                time.sleep(600)   # logged out / checkpoint: back off hard
+        finally:
+            _market_state["done_times"].append(time.time())
+            _market_state["current"] = None
+            with _mq_cv:
+                if _mq and _mq[0] is item:
+                    _mq.pop(0)
+                _mq_queries.discard(q)
+        time.sleep(random.uniform(8, 16))
+
+
+def _market_auto_enqueue(items: list[dict]):
+    now = time.time()
+    picks = [i for i in items if i.get("keyword") and not i.get("sold")
+             and (_auction_ts(i) or now + 1) > now]
+    n = _market_enqueue(picks)
+    if n:
+        print(f"  [fb] queued {n} watchlist lot(s) for price check", flush=True)
+
+
+def _attach_market(items: list[dict]):
+    cache = fb_market.load_cache()
+    with _mq_cv:
+        pending = set(_mq_queries)
+    for it in items:
+        q = fb_market.market_query(it)
+        it["market_query"] = q
+        it["market"] = cache.get(q) if q else None
+        it["market_pending"] = bool(q) and q in pending
+
+
 # ─── API endpoints ────────────────────────────────────────────────────────────
 
 @app.route("/api/items")
@@ -369,8 +463,10 @@ def api_items():
         is_scraping = _state["is_scraping"]
         error = _state["scrape_error"]
 
+    items = [dict(i) for i in items]
     for item in items:
         item["is_new"] = _item_key(item) in new_keys
+    _attach_market(items)
 
     return jsonify({
         "items": items,
@@ -380,6 +476,33 @@ def api_items():
         "is_scraping": is_scraping,
         "error": error,
     })
+
+
+@app.route("/api/market/check", methods=["POST"])
+def api_market_check():
+    body = request.get_json(silent=True) or {}
+    url = body.get("url") or ""
+    with _lock:
+        item = next((i for i in _state["items"] if i.get("url") == url), None)
+    if not item:
+        return jsonify({"error": "lot not found"}), 404
+    q = fb_market.market_query(item)
+    if not q:
+        return jsonify({"error": "lot ini tidak bisa dicek (bukan kendaraan/elektronik)"}), 400
+    _market_enqueue([item], front=True)
+    with _mq_cv:
+        pos = next((n for n, i in enumerate(_mq) if fb_market.market_query(i) == q), 0)
+    return jsonify({"status": "queued", "query": q, "position": pos,
+                    "logged_in": fb_market.is_logged_in()})
+
+
+@app.route("/api/market/status")
+def api_market_status():
+    with _mq_cv:
+        queued = len(_mq)
+    return jsonify({"logged_in": fb_market.is_logged_in(), "queued": queued,
+                    "current": _market_state["current"], "error": _market_state["error"],
+                    "city": fb_market.CITY})
 
 
 @app.route("/api/status")
@@ -597,6 +720,7 @@ if __name__ == "__main__":
     print(f"  Loaded {total} items from last scan ({ts})")
     print(f"  Open → http://localhost:8765")
     threading.Thread(target=_auto_scrape_loop, daemon=True).start()
+    threading.Thread(target=_market_worker, daemon=True).start()
     print(f"  Auto-scrape scheduler started (every {os.getenv('SCRAPE_INTERVAL_MIN', '30')} min)", flush=True)
 
     app.run(host="localhost", port=8765, debug=False, use_reloader=False)
