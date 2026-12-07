@@ -115,6 +115,21 @@ def _parse_listing(text: str, href: str) -> dict | None:
 _TWO_WORD_BRANDS = {"royal enfield", "harley davidson", "mercedes benz", "land rover", "moto guzzi", "mv agusta"}
 
 
+def is_placeholder_price(price: int) -> bool:
+    """'Free' has no number and never parses; these are the fake numbers people
+    type to hide the real price: 1, 123456, 1234567890, 111111111, 999999, 987654321."""
+    s = str(price)
+    if price <= 0 or len(s) < 2:
+        return True
+    if len(set(s)) == 1:                       # 1111111, 99999999
+        return True
+    if "1234567890".startswith(s) or "987654321".startswith(s):
+        return True
+    if re.fullmatch(r"(12){3,}|(123){2,}|(1234){2,}", s):   # 121212, 123123 (123000000 is real)
+        return True
+    return False
+
+
 def _relevant(listing: dict, query: str, year: str, category: str) -> bool:
     t = listing["title"].lower()
     toks = [w for w in query.lower().split() if w != year]
@@ -130,7 +145,8 @@ def _relevant(listing: dict, query: str, year: str, category: str) -> bool:
 
 def summarize(listings: list[dict], query: str, year: str, category: str) -> dict:
     floor = 1_000_000 if category in ("Motor", "Mobil") else 100_000
-    rel = [l for l in listings if l["price"] >= floor and _relevant(l, query, year, category)]
+    rel = [l for l in listings if l["price"] >= floor and not is_placeholder_price(l["price"])
+           and _relevant(l, query, year, category)]
     same_year = [l for l in rel if year and year in l["title"]]
     pool, exact = (same_year, True) if len(same_year) >= 3 else (rel, not year)
     prices = sorted(l["price"] for l in pool)
