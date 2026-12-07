@@ -130,8 +130,23 @@ def is_placeholder_price(price: int) -> bool:
     return False
 
 
+# Listings whose price isn't the item's cash price, or that aren't the item at all
+# Anywhere in the title: the price shown is a down payment / rent, or a toy
+_JUNK_ANY = re.compile(
+    r"\b(dp|uang muka|kredit|over\s?kredit|oper\s?kredit|take\s?over|angsur\w*|cicil\w*|sewa|rental|"
+    r"tukar tambah|miniatur|diecast)\b", re.I)
+# Only as the first words: the listing sells a part, not the item ("Knalpot Ducati ...")
+_JUNK_LEAD_VEHICLE = re.compile(
+    r"^\W*(\d{4}\s+)?(part|parts|sparepart|spare part|onderdil|velg|knalpot|helm|jaket|spion|ban|"
+    r"cover|box|kaca|lampu|jok|stiker|sticker|aksesoris|accessories|rc)\b", re.I)
+_JUNK_LEAD_ELECTRONIC = re.compile(
+    r"^\W*(case|casing|softcase|hardcase|lcd|charger|kabel|cable|tempered|anti\s?gores|dus|box|"
+    r"housing|mesin|board|ic|baterai|battery)\b", re.I)
+
+
 def _relevant(listing: dict, query: str, year: str, category: str) -> bool:
     t = listing["title"].lower()
+    t_ns = re.sub(r"[\s\-_/.]", "", t)      # "x diavel" ~ "xdiavel", "v-2" ~ "v2"
     toks = [w for w in query.lower().split() if w != year]
     blen = 2 if " ".join(toks[:2]) in _TWO_WORD_BRANDS else 1
     model = toks[blen:]
@@ -140,13 +155,19 @@ def _relevant(listing: dict, query: str, year: str, category: str) -> bool:
     # vehicles: the model name must appear ("nmax", "xpander", "classic");
     # electronics: every token ("iphone 13" must not match "iphone 7")
     key = model if category == "Elektronik" else model[:1]
-    return all(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", t) for w in key)
+    return all(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", t) or w in t_ns for w in key)
+
+
+def _junk(listing: dict, category: str) -> bool:
+    lead = _JUNK_LEAD_ELECTRONIC if category == "Elektronik" else _JUNK_LEAD_VEHICLE
+    t = listing["title"]
+    return bool(_JUNK_ANY.search(t) or lead.search(t))
 
 
 def summarize(listings: list[dict], query: str, year: str, category: str) -> dict:
     floor = 1_000_000 if category in ("Motor", "Mobil") else 100_000
     rel = [l for l in listings if l["price"] >= floor and not is_placeholder_price(l["price"])
-           and _relevant(l, query, year, category)]
+           and not _junk(l, category) and _relevant(l, query, year, category)]
     same_year = [l for l in rel if year and year in l["title"]]
     pool, exact = (same_year, True) if len(same_year) >= 3 else (rel, not year)
     prices = sorted(l["price"] for l in pool)
@@ -163,7 +184,28 @@ def summarize(listings: list[dict], query: str, year: str, category: str) -> dic
         out.update(median=int(statistics.median(prices)), low=prices[0], high=prices[-1])
         keep = set(prices)
         out["samples"] = [l for l in pool if l["price"] in keep][:6]
+    # everything seen, so filters can be improved later without searching again
+    out["raw"] = [{"p": l["price"], "t": l["title"][:90], "u": l["url"]} for l in listings[:60]]
+    out["year"] = year
+    out["category"] = category
     return out
+
+
+def resummarize_cache() -> int:
+    """Re-apply the current filters to stored raw listings (no Facebook traffic)."""
+    with _cache_lock:
+        cache = load_cache()
+        n = 0
+        for q, v in cache.items():
+            if "raw" not in v:
+                continue
+            ls = [{"price": r["p"], "title": r["t"], "url": r["u"], "location": ""} for r in v["raw"]]
+            new = summarize(ls, q, v.get("year", ""), v.get("category", ""))
+            new["ts"] = v.get("ts", new["ts"])
+            cache[q] = new
+            n += 1
+        CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    return n
 
 
 # ─── Browser ─────────────────────────────────────────────────────────────────
