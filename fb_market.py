@@ -123,6 +123,8 @@ def is_placeholder_price(price: int) -> bool:
         return True
     if len(set(s)) == 1:                       # 1111111, 99999999
         return True
+    if len(s) >= 5 and (s in "12345678901234567890" or s in "98765432109876543210"):
+        return True                            # 23456789, 345678, 87654321
     if "1234567890".startswith(s) or "987654321".startswith(s):
         return True
     if re.fullmatch(r"(12){3,}|(123){2,}|(1234){2,}", s):   # 121212, 123123 (123000000 is real)
@@ -144,18 +146,40 @@ _JUNK_LEAD_ELECTRONIC = re.compile(
     r"housing|mesin|board|ic|baterai|battery)\b", re.I)
 
 
+def _has(word: str, t: str, t_ns: str) -> bool:
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", t)) or word.replace(" ", "") in t_ns
+
+
+def _cc_numbers(t: str) -> set[str]:
+    """Standalone 3-4 digit numbers that look like engine/model sizes, not years."""
+    return {n for n in re.findall(r"(?<![\d.,])(\d{3,4})(?:\s?cc)?(?![\d.,])", t)
+            if not re.fullmatch(r"(19|20)\d{2}", n)}
+
+
 def _relevant(listing: dict, query: str, year: str, category: str) -> bool:
     t = listing["title"].lower()
     t_ns = re.sub(r"[\s\-_/.]", "", t)      # "x diavel" ~ "xdiavel", "v-2" ~ "v2"
     toks = [w for w in query.lower().split() if w != year]
     blen = 2 if " ".join(toks[:2]) in _TWO_WORD_BRANDS else 1
-    model = toks[blen:]
+    brand, model = " ".join(toks[:blen]), toks[blen:]
+    if not _has(brand, t, t_ns):
+        return False
     if not model:
-        return all(w in t for w in toks)
-    # vehicles: the model name must appear ("nmax", "xpander", "classic");
-    # electronics: every token ("iphone 13" must not match "iphone 7")
-    key = model if category == "Elektronik" else model[:1]
-    return all(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", t) or w in t_ns for w in key)
+        return True
+    if category == "Elektronik":            # "iphone 13" must not match "iphone 7"
+        return all(_has(w, t, t_ns) for w in model)
+    if not _has(model[0], t, t_ns):         # model name: "nmax", "xpander", "streetfighter"
+        return False
+    for w in model[1:]:
+        if re.fullmatch(r"[a-z]+\d+[a-z]*", w):          # variant code: v2, r25, v4rs, m3
+            if not _has(w, t, t_ns):
+                return False
+    # engine size: "gts 300" must not match "gts 150"
+    ours = {re.sub(r"\D", "", w) for w in model if re.fullmatch(r"\d{3,4}(cc)?", w)}
+    theirs = _cc_numbers(t)
+    if ours and theirs and not (ours & theirs):
+        return False
+    return True
 
 
 def _junk(listing: dict, category: str) -> bool:
@@ -168,8 +192,18 @@ def summarize(listings: list[dict], query: str, year: str, category: str) -> dic
     floor = 1_000_000 if category in ("Motor", "Mobil") else 100_000
     rel = [l for l in listings if l["price"] >= floor and not is_placeholder_price(l["price"])
            and not _junk(l, category) and _relevant(l, query, year, category)]
-    same_year = [l for l in rel if year and year in l["title"]]
-    pool, exact = (same_year, True) if len(same_year) >= 3 else (rel, not year)
+    def years_in(t):
+        return [int(y) for y in re.findall(r"(?<!\d)((?:19|20)\d{2})(?!\d)", t)]
+    if year:
+        y = int(year)
+        same_year = [l for l in rel if y in years_in(l["title"])]
+        near = [l for l in rel if any(abs(v - y) <= 2 for v in years_in(l["title"]))]
+        if len(same_year) >= 3:
+            pool, exact = same_year, True
+        else:
+            pool, exact = near, False        # +-2 years; listings without a year are dropped
+    else:
+        pool, exact = rel, False
     prices = sorted(l["price"] for l in pool)
     if len(prices) >= 4:   # drop "DP only" / typo outliers
         q1, q3 = prices[len(prices) // 4], prices[(3 * len(prices)) // 4]

@@ -303,7 +303,9 @@ function refreshDynamic() {
     const med = it.market && it.market.median;
     // FB median wildly off the auction limit = wrong comparables (DP prices, other model)
     it._mktSuspect = !!(med && it._price && (med < it._price * 0.4 || med > it._price * 4));
-    it._profit = (med && it._price && !it._mktSuspect) ? Math.round(med - it._price * (1 + S.feePct / 100) - S.feeFixed) : null;
+    it._mktThin = !!(med && it.market.n < 3);     // 1-2 listings: too few to trust
+    it._profit = (med && it._price && !it._mktSuspect && !it._mktThin)
+      ? Math.round(med - it._price * (1 + S.feePct / 100) - S.feeFixed) : null;
   }
 }
 
@@ -468,6 +470,7 @@ function marketHtml(item) {
       <span class="mkt-muted">${m.n} iklan${m.year_exact ? '' : ', tahun campur'}</span>
     </div>
     ${item._mktSuspect ? `<div class="mkt-muted" style="color:var(--orange)">Data FB meragukan (terlalu jauh dari limit), cek iklannya manual</div>` : ''}
+    ${item._mktThin && !item._mktSuspect ? `<div class="mkt-muted" style="color:var(--orange)">Pembanding terlalu sedikit untuk hitung untung</div>` : ''}
     ${p != null ? `<div class="mkt-profit ${pc}" title="Median FB dikurangi limit + biaya ${S.feePct}%${S.feeFixed ? ' + ' + fmtRpShort(S.feeFixed) : ''}. Harga menang biasanya di atas limit.">
       ${p >= 0 ? 'Potensi untung' : 'Rugi'} ${esc(fmtRpShort(Math.abs(p)))}${pct != null ? ` (${p >= 0 ? '+' : '−'}${Math.abs(pct)}%)` : ''}</div>` : ''}
     <div class="mkt-row mkt-foot">
