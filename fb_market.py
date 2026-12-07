@@ -91,7 +91,8 @@ def market_query(item: dict) -> str:
 
 # ─── Parsing + stats ─────────────────────────────────────────────────────────
 
-_PRICE = re.compile(r"Rp\s?([\d.]+)")
+# "Rp150.000.000" (Indonesian UI) or "IDR150,000,000" (English UI)
+_PRICE = re.compile(r"(?:Rp|IDR)\s?([\d.,]+)")
 
 
 def _parse_listing(text: str, href: str) -> dict | None:
@@ -101,7 +102,7 @@ def _parse_listing(text: str, href: str) -> dict | None:
     m = _PRICE.search(lines[0])
     if not m:
         return None
-    price = int(m.group(1).replace(".", "") or 0)
+    price = int(re.sub(r"[.,]", "", m.group(1)) or 0)
     title = next((l for l in lines[1:] if not _PRICE.search(l)), "")
     loc = ""
     idx = lines.index(title) if title in lines else -1
