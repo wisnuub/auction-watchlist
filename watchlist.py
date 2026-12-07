@@ -100,7 +100,9 @@ def keyword_match(text: str) -> Optional[str]:
       "ninja 250" SHOULD match "Ninja 250cc" (letter follows → allow)
     Lookbehind also prevents matching mid-word (e.g. "er1" matching "r1").
     """
-    t = text.lower()
+    # "/" and "_" become spaces and whitespace collapses, so "vespa gts" matches
+    # "Merk/Type VESPA/GTS 300" and "royal enfield" matches "Royal  Enfield"
+    t = re.sub(r"\s+", " ", re.sub(r"[/_]", " ", text.lower()))
     for kw in WATCHLIST:
         kw_lower = kw.lower()
         if re.search(r'\d$', kw_lower):

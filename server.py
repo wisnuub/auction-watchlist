@@ -11,6 +11,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -122,8 +123,107 @@ def _load_subscriptions():
 def _save_subscriptions():
     _SUBS_FILE.write_text(json.dumps(_subscriptions, indent=2))
 
+PUBLIC_URL = os.getenv("PUBLIC_URL", "https://watchlist.fortunamj.com")
+
+# ─── Phone alerts via ntfy.sh ────────────────────────────────────────────────
+# Topic comes from env NTFY_TOPIC or ntfy_topic.txt (gitignored: anyone who knows
+# the topic can read the alerts). Each watchlist match is announced once; the
+# keys already announced persist in results/notified.json, so items that start
+# matching after a keyword is added still get announced, restarts don't re-send.
+_NTFY_TOPIC_FILE = BASE_DIR / "ntfy_topic.txt"
+_NOTIFIED_FILE = RESULTS_DIR / "notified.json"
+_notify_lock = threading.Lock()
+
+
+def _ntfy_topic() -> str:
+    topic = os.getenv("NTFY_TOPIC", "").strip()
+    if not topic and _NTFY_TOPIC_FILE.exists():
+        topic = _NTFY_TOPIC_FILE.read_text(encoding="utf-8").strip()
+    return topic
+
+
+def _notify_key(item: dict) -> str:
+    return item.get("url") or _item_key(item)
+
+
+def _auction_ts(item: dict) -> float | None:
+    """Auction / bid-deadline time as Unix ts, None if unparseable."""
+    raw = (item.get("date") or "").strip()
+    if not raw:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(raw, fmt).timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def _short_title(title: str) -> str:
+    t = re.sub(r"^\(?\s*\d*\s*\(satu\)\s*(unit|paket|buah)?\s*", "", title, flags=re.I)
+    t = re.sub(r"^Kendaraan Bermotor Roda (Dua|Empat)\s*", "", t, flags=re.I)
+    t = re.sub(r"\s+di (Kota|Kab)\b.*$", "", t, flags=re.I)
+    t = t.strip(" ;,")
+    return t if len(t) <= 90 else t[:87].rstrip() + "…"
+
+
+def _deadline_str(item: dict) -> str:
+    ts = _auction_ts(item)
+    return datetime.fromtimestamp(ts).strftime("%d %b %H:%M") if ts else (item.get("date") or "?")
+
+
+def _ntfy_send(topic: str, title: str, message: str, click: str, tags: list[str]):
+    requests.post("https://ntfy.sh/", json={
+        "topic": topic, "title": title, "message": message,
+        "click": click, "tags": tags, "priority": 4,
+    }, timeout=15).raise_for_status()
+
+
+def _notify_matches(items: list[dict]):
+    """Announce watchlist matches not announced before (ntfy + Web Push)."""
+    with _notify_lock:
+        try:
+            notified = set(json.loads(_NOTIFIED_FILE.read_text(encoding="utf-8")))
+        except Exception:
+            notified = set()
+        now = time.time()
+        fresh = [i for i in items
+                 if i.get("keyword") and _notify_key(i) not in notified
+                 and (_auction_ts(i) or now + 1) > now]   # skip auctions already over
+        if not fresh:
+            return
+
+        groups: dict[str, list[dict]] = {}
+        for i in fresh:
+            groups.setdefault(i["keyword"].lower(), []).append(i)
+
+        topic = _ntfy_topic()
+        sent = []
+        for kw, group in groups.items():
+            group.sort(key=lambda i: _auction_ts(i) or float("inf"))
+            lines = [f"• {_short_title(i['title'])}\n  {i.get('price') or '-'} · s/d {_deadline_str(i)} · {i.get('site','')}"
+                     for i in group[:6]]
+            if len(group) > 6:
+                lines.append(f"… +{len(group) - 6} lagi")
+            title = f"{kw.upper()}: {len(group)} lot baru" if len(group) > 1 else f"{kw.upper()}: {_short_title(group[0]['title'])}"
+            click = group[0]["url"] if len(group) == 1 and group[0].get("url") else f"{PUBLIC_URL}/?filter=watchlist"
+            if topic:
+                try:
+                    _ntfy_send(topic, title, "\n".join(lines), click, ["rotating_light"])
+                except Exception as exc:
+                    print(f"  [ntfy] send failed for {kw}: {exc}", flush=True)
+                    continue   # not marked as notified → retried next scrape
+            sent.extend(group)
+
+        notified.update(_notify_key(i) for i in sent)
+        _NOTIFIED_FILE.write_text(json.dumps(sorted(notified), ensure_ascii=False), encoding="utf-8")
+        print(f"  [notify] announced {len(sent)} watchlist item(s): {', '.join(groups)}", flush=True)
+
+    _send_push(sent)
+
+
 def _send_push(new_items: list[dict]):
-    """Fire push notifications for new watchlist items."""
+    """Fire Web Push notifications for new watchlist items (subscribed browsers)."""
     if not _subscriptions or not new_items:
         return
     kw_items = [i for i in new_items if i.get("keyword")]
@@ -134,7 +234,7 @@ def _send_push(new_items: list[dict]):
     payload = json.dumps({
         "title": f"🏷️ {count} new watchlist item{'s' if count>1 else ''}",
         "body":  ", ".join(titles) + (" …" if len(titles) < count else ""),
-        "url":   "http://localhost:8765/?filter=watchlist",
+        "url":   f"{PUBLIC_URL}/?filter=watchlist",
     })
     from pywebpush import webpush, WebPushException
     dead = []
@@ -213,10 +313,8 @@ def _load_latest_results():
         _state["items"] = new_items
         _state["last_updated"] = time.time()
 
-    # Push notifications for new watchlist items (outside lock)
-    if fresh_keys:
-        fresh_items = [i for i in new_items if _item_key(i) in fresh_keys]
-        threading.Thread(target=_send_push, args=(fresh_items,), daemon=True).start()
+    # Phone alerts for watchlist matches not announced yet (outside lock)
+    threading.Thread(target=_notify_matches, args=(new_items,), daemon=True).start()
 
     # Cache any lelang images that still have original URLs (requires browser session)
     uncached_count = sum(1 for i in new_items

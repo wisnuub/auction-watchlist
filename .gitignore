@@ -4,3 +4,4 @@ lelang_auth.json
 __pycache__/
 *.pyc
 .env
+ntfy_topic.txt
