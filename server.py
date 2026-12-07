@@ -370,7 +370,8 @@ def _run_scraper():
 
 import fb_market
 
-MARKET_MAX_PER_HOUR = int(os.getenv("MARKET_MAX_PER_HOUR", "30"))
+# Kept low on purpose: 30/hour with ~10 s gaps got the account checkpointed
+MARKET_MAX_PER_HOUR = int(os.getenv("MARKET_MAX_PER_HOUR", "10"))
 _mq: list[dict] = []            # pending items, front = next
 _mq_queries: set[str] = set()
 _mq_cv = threading.Condition()
@@ -429,7 +430,7 @@ def _market_worker():
                 if _mq and _mq[0] is item:
                     _mq.pop(0)
                 _mq_queries.discard(q)
-        time.sleep(random.uniform(8, 16))
+        time.sleep(random.uniform(60, 150))
 
 
 def _market_auto_enqueue(items: list[dict]):

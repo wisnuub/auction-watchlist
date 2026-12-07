@@ -184,29 +184,42 @@ def is_logged_in() -> bool:
         return False
 
 
-def _save_session_marker(ctx):
-    c_user = next((c["value"] for c in ctx.cookies("https://www.facebook.com") if c["name"] == "c_user"), "")
-    (PROFILE_DIR / "fb_session.json").write_text(json.dumps({"c_user": bool(c_user), "ts": time.time()}))
-    return bool(c_user)
+_BLOCKED_PATHS = ("/login", "/checkpoint", "/recover", "/two_step_verification", "/confirmemail", "/auth_platform")
 
 
-def login(timeout_min: int = 10) -> bool:
+def _save_session_marker(ctx, usable: bool | None = None):
+    c_user = any(c["name"] == "c_user" for c in ctx.cookies("https://www.facebook.com"))
+    ok = c_user if usable is None else (usable and c_user)
+    (PROFILE_DIR / "fb_session.json").write_text(json.dumps({"c_user": ok, "ts": time.time()}))
+    return ok
+
+
+def login(timeout_min: int = 20) -> bool:
+    """Open a window and wait until the account is really usable: logged in AND
+    past any checkpoint / password reset / 2FA screen."""
     from playwright.sync_api import sync_playwright
     PROFILE_DIR.mkdir(exist_ok=True)
     with _browser_lock, sync_playwright() as pw:
         ctx = _launch(pw, headless=False)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto("https://www.facebook.com/login")
-        print("Log in to Facebook in the window (use a secondary account)…", flush=True)
+        page.goto("https://www.facebook.com/")
+        print("Log in to Facebook in the window, finish any checkpoint / password reset…", flush=True)
         end = time.time() + timeout_min * 60
         ok = False
+        stable = 0
         while time.time() < end:
-            if any(c["name"] == "c_user" for c in ctx.cookies("https://www.facebook.com")):
+            page.wait_for_timeout(3000)
+            try:
+                cur = ctx.pages[-1].url if ctx.pages else ""
+            except Exception:
+                cur = ""
+            has_cookie = any(c["name"] == "c_user" for c in ctx.cookies("https://www.facebook.com"))
+            normal = cur.startswith("https://www.facebook.com") and not any(p in cur for p in _BLOCKED_PATHS)
+            stable = stable + 1 if (has_cookie and normal) else 0
+            if stable >= 4:          # ~12 s on a normal page, not just a redirect
                 ok = True
-                page.wait_for_timeout(4000)   # let checkpoints / "save login" settle
                 break
-            page.wait_for_timeout(2000)
-        _save_session_marker(ctx)
+        _save_session_marker(ctx, usable=ok)
         ctx.close()
     print("Logged in." if ok else "Timed out without login.", flush=True)
     return ok
@@ -221,8 +234,8 @@ def search(query: str, scrolls: int = 3) -> list[dict]:
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            if "/login" in page.url or "checkpoint" in page.url:
-                _save_session_marker(ctx)
+            if any(p in page.url for p in _BLOCKED_PATHS):
+                _save_session_marker(ctx, usable=False)   # stop the worker until re-login
                 raise RuntimeError(f"Facebook session not usable ({page.url.split('?')[0]})")
             try:
                 page.wait_for_selector('a[href*="/marketplace/item/"]', timeout=15000)
