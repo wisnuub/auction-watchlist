@@ -1,173 +1,173 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Auction Watchlist</title>
-  <link rel="stylesheet" href="/style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e13" />
+  <title>Watchlist Lelang</title>
+  <link rel="stylesheet" href="/style.css?v=2" />
 </head>
 <body>
 
-<!-- ── TOP BAR ──────────────────────────────────────────────────────────── -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor"/></symbol>
+  <symbol id="i-star-o" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 5h4v4H4zM4 15h4v4H4zM11 7h9M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-gavel" viewBox="0 0 24 24"><path d="m14 4 6 6M11 7l6 6M12.5 5.5l-5 5M18.5 11.5l-5 5M10 13l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
+<!-- ── Header ───────────────────────────────────────────────────────────── -->
 <header class="topbar">
-  <div class="topbar-left">
-    <button id="btn-sidebar-toggle" class="sidebar-toggle-btn" title="Toggle sidebar">☰</button>
-    <span class="logo">🏷️</span>
-    <span class="logo-text">Auction Watchlist</span>
-  </div>
-  <div class="topbar-right">
-    <span id="status-badge" class="status-badge idle">● Idle</span>
-    <span id="last-updated" class="last-updated">—</span>
-    <button id="btn-notify" class="btn-notify" title="Enable push notifications">🔔</button>
-    <button id="btn-refresh" class="btn-refresh" title="Run a fresh scan now">⟳ Refresh</button>
+  <div class="topbar-inner">
+    <a class="brand" href="/" aria-label="Watchlist Lelang">
+      <span class="brand-mark"><svg><use href="#i-gavel"/></svg></span>
+      <span class="brand-text">Watchlist <b>Lelang</b></span>
+    </a>
+
+    <label class="search">
+      <svg class="search-icon"><use href="#i-search"/></svg>
+      <input id="search-input" type="search" placeholder="Cari motor, mobil, HP, lokasi…" autocomplete="off" />
+      <button id="search-clear" class="search-clear hidden" type="button" aria-label="Hapus pencarian"><svg><use href="#i-x"/></svg></button>
+    </label>
+
+    <div class="topbar-actions">
+      <span id="status" class="status" title="Status scan">
+        <span class="status-dot"></span><span id="status-text">Memuat…</span>
+      </span>
+      <button id="btn-refresh" class="icon-btn" title="Scan ulang sekarang" aria-label="Scan ulang sekarang"><svg><use href="#i-refresh"/></svg></button>
+      <button id="btn-keywords" class="btn btn-gold" title="Kelola keyword incaran">
+        <svg><use href="#i-star"/></svg><span>Incaran</span><span id="kw-count" class="btn-count">0</span>
+      </button>
+    </div>
   </div>
 </header>
 
-<!-- ── NEW ITEMS TOAST ───────────────────────────────────────────────────── -->
-<div id="toast" class="toast hidden"></div>
+<main class="page">
 
-<!-- ── CONTROLS BAR ─────────────────────────────────────────────────────── -->
-<div class="controls-bar">
-  <!-- Search -->
-  <div class="search-wrap">
-    <span class="search-icon">🔍</span>
-    <input id="search-input" class="search-input" type="text" placeholder="Search items…" />
-  </div>
+  <!-- ── Stats ──────────────────────────────────────────────────────────── -->
+  <section class="stats" id="stats"></section>
 
-  <!-- Category chips -->
-  <div id="category-chips" class="chip-group">
-    <button class="chip active" data-cat="all">All</button>
-    <button class="chip chip-watchlist" data-cat="watchlist">★ Watchlist</button>
-  </div>
-
-  <!-- Site filter -->
-  <select id="site-select" class="ctrl-select">
-    <option value="all">All Sites</option>
-  </select>
-
-  <!-- Sort -->
-  <select id="sort-select" class="ctrl-select">
-    <option value="newest">Fetched: Newest</option>
-    <option value="oldest">Fetched: Oldest</option>
-    <option value="date_asc">Auction date ↑</option>
-    <option value="date_desc">Auction date ↓</option>
-    <option value="price_asc">Price ↑</option>
-    <option value="price_desc">Price ↓</option>
-  </select>
-
-  <!-- View toggle -->
-  <div class="view-toggle">
-    <button id="btn-view-grid"    class="view-btn" title="Grid view">⊞</button>
-    <button id="btn-view-list"    class="view-btn active" title="List view">▤</button>
-    <button id="btn-view-compact" class="view-btn" title="Compact view">☰</button>
-  </div>
-
-  <!-- Page size -->
-  <select id="pagesize-select" class="ctrl-select">
-    <option value="20">20 / page</option>
-    <option value="50" selected>50 / page</option>
-    <option value="100">100 / page</option>
-    <option value="200">200 / page</option>
-    <option value="500">500 / page</option>
-    <option value="0">All</option>
-  </select>
-
-  <!-- Auto-refresh -->
-  <div class="refresh-wrap">
-    <label class="ctrl-label">Auto</label>
-    <select id="autorefresh-select" class="ctrl-select">
-      <option value="0">Off</option>
-      <option value="1">1 min</option>
-      <option value="5">5 min</option>
-      <option value="10">10 min</option>
-      <option value="30">30 min</option>
-      <option value="60">1 hr</option>
-      <option value="1440">1 day</option>
-    </select>
-    <span id="countdown" class="countdown hidden"></span>
-  </div>
-</div>
-
-<!-- ── RESULTS BAR ───────────────────────────────────────────────────────── -->
-<div class="results-bar">
-  <span id="results-count" class="results-count">0 items</span>
-  <span id="new-count" class="new-count hidden"></span>
-  <button id="btn-clear-filters" class="clear-all-btn hidden">✕ Clear filters</button>
-</div>
-
-<!-- ── MAIN LAYOUT (sidebar + cards) ────────────────────────────────────── -->
-<div class="page-layout">
-
-  <!-- Sidebar -->
-  <aside id="sidebar" class="sidebar">
-
-    <!-- Shown only on the Watchlist tab -->
-    <div id="sidebar-watchlist-section" class="sidebar-section hidden">
-      <div class="sidebar-head">
-        <span class="sidebar-title">Watchlist</span>
+  <!-- ── Incaran (watchlist matches) ────────────────────────────────────── -->
+  <section id="spotlight" class="spotlight hidden">
+    <div class="section-head">
+      <div>
+        <h2><svg class="h-icon gold"><use href="#i-star"/></svg>Incaran kamu</h2>
+        <p class="section-sub">Lot yang cocok dengan keyword, urut dari yang paling cepat tutup</p>
       </div>
-      <div style="padding: 8px 12px;">
-        <button id="btn-edit-watchlist" class="btn-edit-watchlist">✏️ Edit keywords</button>
+      <button id="btn-spot-all" class="link-btn">Lihat semua</button>
+    </div>
+    <div id="spotlight-row" class="spotlight-row"></div>
+  </section>
+
+  <!-- ── Filters ────────────────────────────────────────────────────────── -->
+  <section class="filters" id="filters">
+    <div id="cat-chips" class="chip-row" role="tablist"></div>
+
+    <div class="filter-bar">
+      <div class="seg" id="site-seg"></div>
+
+      <select id="sort-select" class="select" aria-label="Urutkan">
+        <option value="closing">Segera tutup</option>
+        <option value="newest">Baru masuk</option>
+        <option value="price_asc">Harga termurah</option>
+        <option value="price_desc">Harga termahal</option>
+      </select>
+
+      <button id="btn-more-filters" class="btn btn-ghost"><svg><use href="#i-sliders"/></svg><span>Filter</span><span id="filter-badge" class="btn-count hidden">0</span></button>
+
+      <div class="spacer"></div>
+
+      <div class="seg seg-icons" id="view-seg">
+        <button data-view="grid" class="active" title="Tampilan grid" aria-label="Tampilan grid"><svg><use href="#i-grid"/></svg></button>
+        <button data-view="list" title="Tampilan daftar" aria-label="Tampilan daftar"><svg><use href="#i-list"/></svg></button>
       </div>
     </div>
 
-    <!-- Shown on all other tabs -->
-    <div id="sidebar-brand-section" class="sidebar-section">
-      <div class="sidebar-head">
-        <span class="sidebar-title">Brands</span>
-        <button class="sidebar-clear" id="btn-clear-brands">Clear</button>
+    <div id="more-filters" class="more-filters hidden">
+      <div class="mf-group">
+        <span class="mf-label">Harga (Rp)</span>
+        <div class="price-range">
+          <input id="price-min" class="input" inputmode="numeric" placeholder="Min, mis. 5jt" />
+          <span>sampai</span>
+          <input id="price-max" class="input" inputmode="numeric" placeholder="Maks, mis. 50jt" />
+        </div>
       </div>
-      <div id="brand-list" class="check-list">
-        <div class="sidebar-empty">Run a scan first</div>
-      </div>
+      <label class="toggle">
+        <input id="show-closed" type="checkbox" />
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        <span>Tampilkan lot yang sudah tutup</span>
+      </label>
+      <label class="toggle">
+        <input id="only-new" type="checkbox" />
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        <span>Hanya yang baru masuk (24 jam)</span>
+      </label>
     </div>
 
-    <div id="sidebar-model-section" class="sidebar-section">
-      <div class="sidebar-head">
-        <span class="sidebar-title">Models</span>
-        <button class="sidebar-clear" id="btn-clear-models">Clear</button>
-      </div>
-      <div id="model-list" class="check-list">
-        <div class="sidebar-empty">Select a brand above</div>
-      </div>
-    </div>
+    <div id="brand-chips" class="chip-row chip-row-sm"></div>
+    <div id="model-chips" class="chip-row chip-row-sm hidden"></div>
+  </section>
 
-  </aside>
-
-  <!-- Edit Watchlist modal -->
-  <div id="wl-modal-overlay" class="wl-modal-overlay hidden">
-    <div class="wl-modal">
-      <div class="wl-modal-header">
-        <span class="wl-modal-title">Edit Watchlist Keywords</span>
-        <button id="wl-modal-close" class="wl-modal-close" title="Close">✕</button>
-      </div>
-      <p class="wl-modal-hint">One keyword per line. Case-insensitive.</p>
-      <textarea id="wl-textarea" class="wl-textarea" spellcheck="false"></textarea>
-      <div class="wl-modal-footer">
-        <button id="wl-btn-save" class="wl-btn-save">Save</button>
-        <button id="wl-btn-cancel" class="wl-btn-cancel">Cancel</button>
-      </div>
-    </div>
+  <!-- ── Results ────────────────────────────────────────────────────────── -->
+  <div class="results-head">
+    <span id="results-count" class="results-count"></span>
+    <div id="active-filters" class="active-filters"></div>
   </div>
 
-  <!-- Card grid -->
-  <main id="card-grid" class="card-grid">
-    <div class="empty-state">
-      <div class="empty-icon">📭</div>
-      <div class="empty-title">No results yet</div>
-      <div class="empty-sub">Click <strong>⟳ Refresh</strong> to run the first scan</div>
-    </div>
-  </main>
+  <section id="grid" class="grid view-grid"></section>
+  <div class="load-more-wrap"><button id="btn-load-more" class="btn btn-ghost btn-wide hidden"></button></div>
 
-</div><!-- /.page-layout -->
+</main>
 
 <footer class="footer">
-  Auction Watchlist ·
-  <a href="https://lelang.go.id" target="_blank">lelang.go.id</a> ·
-  <a href="https://www.ibid.astra.co.id" target="_blank">ibid.astra.co.id</a> ·
-  <a href="https://www.jba.co.id" target="_blank">jba.co.id</a>
+  Sumber: <a href="https://lelang.go.id" target="_blank" rel="noopener">lelang.go.id</a> ·
+  <a href="https://www.ibid.astra.co.id" target="_blank" rel="noopener">ibid.astra.co.id</a> ·
+  <a href="https://www.jba.co.id" target="_blank" rel="noopener">jba.co.id</a>
+  <span class="footer-sep">·</span> Scan otomatis tiap 30 menit
 </footer>
 
-<script src="/app.js"></script>
+<!-- ── Keyword drawer ───────────────────────────────────────────────────── -->
+<div id="drawer-overlay" class="overlay hidden"></div>
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <h3>Keyword incaran</h3>
+      <p class="section-sub">Lot yang judulnya mengandung keyword ini masuk ke Incaran dan dikirim ke HP.</p>
+    </div>
+    <button id="drawer-close" class="icon-btn" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+  </div>
+
+  <form id="kw-form" class="kw-form">
+    <input id="kw-input" class="input" placeholder="mis. ducati, vespa gts, ninja 250" autocomplete="off" />
+    <button class="btn btn-gold" type="submit">Tambah</button>
+  </form>
+  <p class="kw-hint">Huruf besar/kecil tidak berpengaruh. Keyword yang berakhir angka tidak akan cocok ke angka yang lebih panjang ("r1" tidak cocok ke "r15").</p>
+
+  <div id="kw-list" class="kw-list"></div>
+
+  <div class="drawer-foot">
+    <div class="notif-box">
+      <svg class="notif-icon"><use href="#i-bell"/></svg>
+      <div>
+        <b>Notifikasi HP aktif lewat ntfy</b>
+        <p>Setiap lot baru yang cocok dikirim sekali ke app ntfy di HP kamu.</p>
+        <button id="btn-browser-push" class="link-btn hidden">Aktifkan juga notifikasi di browser ini</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="/app.js?v=2"></script>
 </body>
 </html>

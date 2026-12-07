@@ -147,8 +147,9 @@ def _notify_key(item: dict) -> str:
 
 
 def _auction_ts(item: dict) -> float | None:
-    """Auction / bid-deadline time as Unix ts, None if unparseable."""
-    raw = (item.get("date") or "").strip()
+    """Last moment to join as Unix ts (lelang: deposit deadline, else the auction
+    date), None if unparseable."""
+    raw = (item.get("deposit_deadline") or item.get("date") or "").strip()
     if not raw:
         return None
     for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M"):
@@ -201,7 +202,8 @@ def _notify_matches(items: list[dict]):
         sent = []
         for kw, group in groups.items():
             group.sort(key=lambda i: _auction_ts(i) or float("inf"))
-            lines = [f"• {_short_title(i['title'])}\n  {i.get('price') or '-'} · s/d {_deadline_str(i)} · {i.get('site','')}"
+            lines = [f"• {_short_title(i['title'])}\n  {i.get('price') or '-'} · "
+                     f"{'setor jaminan' if i.get('deposit_deadline') else 'lelang'} s/d {_deadline_str(i)} · {i.get('site','')}"
                      for i in group[:6]]
             if len(group) > 6:
                 lines.append(f"… +{len(group) - 6} lagi")

@@ -88,6 +88,11 @@ class AuctionItem:
     category: str = ""    # Motor, Elektronik, Mobil, Lifestyle, …
     image_url: str = ""   # thumbnail if available
     highest_bid: str = "" # current highest bid (requires login)
+    # lelang.go.id: `date` is the bidding end; joining needs the deposit paid
+    # before `deposit_deadline`, which is the real last moment to get in
+    deposit: str = ""
+    deposit_deadline: str = ""
+    seller: str = ""
 
 
 def keyword_match(text: str) -> Optional[str]:
@@ -395,7 +400,10 @@ async def scrape_lelang(pw, keywords, discover: bool = False) -> list[AuctionIte
                     url=lelang_url(item),
                     lot=item.get("noLot") or "",
                     location=item.get("namaLokasi") or item.get("namaUnitKerja") or "",
-                    date=item.get("tanggalBatasJaminan") or "",
+                    date=item.get("tglSelesaiLelang") or item.get("tanggalBatasJaminan") or "",
+                    deposit=fmt_price(item.get("uangJaminan")),
+                    deposit_deadline=item.get("tanggalBatasJaminan") or "",
+                    seller=item.get("namaUnitKerja") or "",
                     keyword=kw or "",
                     category=category,
                     image_url=lelang_image(item),
